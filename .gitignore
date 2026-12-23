@@ -1,0 +1,5 @@
+config.h
+.venv/
+__pycache__/
+reply.wav
+.DS_Store

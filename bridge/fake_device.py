@@ -49,6 +49,8 @@ async def main():
             await asyncio.sleep(max(0.0, start + sent * 0.02 - loop.time()))
 
     replies_wanted = (not args.no_greeting) + bool(question)
+    if not replies_wanted:
+        parser.error("with --no-greeting, give a WAV file: nothing would make the agent speak")
     headers = {"Authorization": f"Bearer {os.environ['DEVICE_TOKEN']}"}
     async with connect(args.url, additional_headers=headers) as ws:
         mic = asyncio.create_task(microphone(ws))
@@ -75,6 +77,7 @@ async def main():
                         raise SystemExit(f"bridge error: {message[1:]}")
         finally:
             mic.cancel()
+            await asyncio.gather(mic, return_exceptions=True)
     print("saved reply.wav")
 
 

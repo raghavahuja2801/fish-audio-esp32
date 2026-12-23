@@ -23,7 +23,8 @@ WebSocketsClient ws;
 i2s_chan_handle_t micChannel, speakerChannel;
 StreamBufferHandle_t playBuffer;
 volatile bool flushPlayback = false;
-bool sessionOpen = false;
+bool sessionOpen = false;  // from the button press until the socket closes
+bool connected = false;
 uint32_t sessionStarted = 0;
 
 void setupAudio() {
@@ -47,7 +48,8 @@ void setupAudio() {
   // 16-bit samples in 32-bit slots: the INMP441 needs 64 clocks per frame and puts its top bits
   // first, and the MAX98357A ignores the padding. A codec set up for 16-bit slots wants this removed.
   std.slot_cfg.slot_bit_width = I2S_SLOT_BIT_WIDTH_32BIT;
-  ESP_ERROR_CHECK(i2s_channel_init_std_mode(speakerChannel, &std));
+  ESP_ERROR_CHECK(i2s_channel_init_std_mode(speakerChannel, &std));  // mono goes out on both slots
+  std.slot_cfg.slot_mask = I2S_STD_SLOT_LEFT;  // an INMP441 with L/R tied to ground talks in the left slot
   ESP_ERROR_CHECK(i2s_channel_init_std_mode(micChannel, &std));
   ESP_ERROR_CHECK(i2s_channel_enable(speakerChannel));
   ESP_ERROR_CHECK(i2s_channel_enable(micChannel));
@@ -84,11 +86,13 @@ void onControl(const char *message) {
 
 void onWebSocket(WStype_t type, uint8_t *payload, size_t length) {
   switch (type) {
-    case WStype_CONNECTED: Serial.println("Session open"); break;
+    case WStype_CONNECTED:
+      connected = true;
+      Serial.println("Session open");
+      break;
     case WStype_DISCONNECTED:
-      sessionOpen = false;  // the main loop stops calling ws.loop(), so the library doesn't reconnect
-      flushPlayback = true;
-      Serial.println("Session ended");
+      Serial.println(connected ? "Session ended" : "The bridge refused the connection: check DEVICE_TOKEN");
+      endSession();
       break;
     case WStype_BIN:
       // Whole frames only, so a full buffer drops audio instead of splitting a sample.
@@ -101,6 +105,12 @@ void onWebSocket(WStype_t type, uint8_t *payload, size_t length) {
       break;
     default: break;
   }
+}
+
+void endSession() {
+  sessionOpen = false;  // the main loop stops calling ws.loop(), so the library doesn't reconnect
+  connected = false;
+  flushPlayback = true;
 }
 
 void startSession() {  // a wake word would call this instead of the button
@@ -150,8 +160,11 @@ void setup() {
 
 void loop() {
   if (buttonPressed()) {
-    if (sessionOpen) ws.disconnect();
-    else startSession();
+    if (!sessionOpen) startSession();
+    else {
+      ws.disconnect();  // fires WStype_DISCONNECTED if the socket was open
+      endSession();     // and this covers a press while still connecting
+    }
   }
   if (!sessionOpen) {
     delay(10);
@@ -159,10 +172,10 @@ void loop() {
   }
 
   ws.loop();
-  if (!ws.isConnected()) {
-    if (millis() - sessionStarted > CONNECT_TIMEOUT_MS) {
-      sessionOpen = false;
-      Serial.println("Could not reach the bridge: check BRIDGE_HOST, BRIDGE_PORT and DEVICE_TOKEN");
+  if (!connected) {
+    if (sessionOpen && millis() - sessionStarted > CONNECT_TIMEOUT_MS) {
+      endSession();
+      Serial.println("Could not reach the bridge: check BRIDGE_HOST and BRIDGE_PORT");
     }
     return;
   }

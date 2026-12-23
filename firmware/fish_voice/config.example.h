@@ -19,4 +19,4 @@
 #define MIC_GAIN 4  // software gain: a bare MEMS mic is quiet. Use 1 for a codec with its own gain
 
 #define BUTTON_PIN 0         // the BOOT button
-#define LED_PIN LED_BUILTIN  // what the agent's set_led tool switches
+#define LED_PIN LED_BUILTIN  // what the agent's set_led tool switches; any GPIO with an LED works
